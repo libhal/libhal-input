@@ -22,3 +22,5 @@
  */
 
 export module hal.input;
+
+export import :nunchuck;
