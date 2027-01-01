@@ -26,9 +26,11 @@ find_package(libhal-util REQUIRED)
 libhal_project_init()
 libhal_add_library(input
     MODULES
+        modules/ch9329.cppm
         modules/hal.input.cppm
         modules/nunchuck.cppm
     SOURCES
+        src/ch9329.cpp
         src/nunchuck.cpp
 )
 
@@ -42,6 +44,7 @@ libhal_apply_compile_options(input)
 libhal_install_library(input NAMESPACE libhal PACKAGE_NAME libhal-input)
 libhal_add_tests(input
     TEST_NAMES
+        ch9329
         nunchuck
     MODULES
         tests/test_input.cppm
