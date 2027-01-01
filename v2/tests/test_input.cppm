@@ -68,4 +68,134 @@ private:
     }
   }
 };
+
+/**
+ * @brief Serial port that records what drivers send and answers each write
+ * with a queued reply
+ */
+class fake_serial : public hal::serial
+{
+public:
+  /// Every write, in order
+  std::vector<std::vector<hal::byte>> writes;
+  /// What arrives after each write, front first. A write past the end gets no
+  /// reply.
+  std::deque<std::vector<hal::byte>> replies;
+
+  explicit fake_serial(std::size_t p_buffer_size = 32)
+    : m_buffer(p_buffer_size)
+  {
+  }
+
+  ~fake_serial() = default;
+
+  /// Receive bytes that nobody asked for
+  void receive(std::span<hal::byte const> p_bytes)
+  {
+    for (auto const byte : p_bytes) {
+      m_buffer[m_count % m_buffer.size()] = byte;
+      m_count++;
+    }
+  }
+
+private:
+  void driver_configure(settings const&) override
+  {
+  }
+
+  void driver_write(mem::scatter_span<hal::byte const> p_data) override
+  {
+    std::vector<hal::byte> written;
+    for (auto const element : p_data) {
+      written.push_back(element);
+    }
+    writes.push_back(std::move(written));
+    if (not replies.empty()) {
+      receive(replies.front());
+      replies.pop_front();
+    }
+  }
+
+  hal::circular_span<hal::byte const> driver_receive_buffer() override
+  {
+    return std::span<hal::byte const>(m_buffer);
+  }
+
+  hal::usize driver_receive_count() override
+  {
+    return m_count;
+  }
+
+  std::vector<hal::byte> m_buffer;
+  hal::usize m_count = 0;
+};
+
+/**
+ * @brief Waiter that records how long it was asked to sleep, and doesn't
+ */
+class recording_waiter : public hal::waiter
+{
+public:
+  /// Every duration passed to `sleep_for()`, in order
+  std::vector<hal::time_duration> sleeps;
+
+private:
+  void driver_notify() noexcept override
+  {
+  }
+
+  void driver_wait() override
+  {
+  }
+
+  time_point driver_now() override
+  {
+    return time_point{};
+  }
+
+  bool driver_wait_until(time_point) override
+  {
+    return true;
+  }
+
+  void driver_sleep_for(hal::time_duration p_duration) override
+  {
+    sleeps.push_back(p_duration);
+  }
+
+  void driver_clear() noexcept override
+  {
+  }
+};
+
+/// The waiter that `waiter_guard` installs
+inline recording_waiter installed_waiter;
+
+/// Installs `installed_waiter` as the waiter provider for the guard's
+/// lifetime, empty, and restores the previous provider after
+class waiter_guard
+{
+public:
+  waiter_guard()
+    : m_previous(hal::set_waiter_provider(&provider))
+  {
+    installed_waiter = recording_waiter{};
+  }
+
+  waiter_guard(waiter_guard const&) = delete;
+  waiter_guard& operator=(waiter_guard const&) = delete;
+
+  ~waiter_guard()
+  {
+    hal::set_waiter_provider(m_previous);
+  }
+
+private:
+  static hal::waiter& provider()
+  {
+    return installed_waiter;
+  }
+
+  hal::waiter_provider m_previous;
+};
 }  // namespace test

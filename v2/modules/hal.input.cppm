@@ -23,4 +23,5 @@
 
 export module hal.input;
 
+export import :ch9329;
 export import :nunchuck;
